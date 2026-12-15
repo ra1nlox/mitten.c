@@ -1,4 +1,4 @@
-# Divanband
+# mitten.c
 
 The spiritual successor to garage band /s
 

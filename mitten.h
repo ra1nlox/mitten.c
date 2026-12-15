@@ -7,7 +7,7 @@
 #define NOB_IMPLEMENTATION
 #include "thirdparty/nob.h"
 
-// PARTS OF DIVAN
+// PARTS OF MITTEN
 #include "include/types.h"
 
 #ifndef M_PI
@@ -31,7 +31,6 @@ Chord parse_chord_raw(const char* file, int line, const char *chord_str, double 
 #define parse_chord(chord_str, volume)                    \
   parse_chord_raw(__FILE__, __LINE__, chord_str, volume)
 
-
 // Wave methods
 
 Samples generate_pause(SongInfo info, Note pause);
@@ -41,25 +40,44 @@ Samples generate_triangle(SongInfo info, Note note);
 Samples generate_sawtooth(SongInfo info, Note note);
 Samples generate_noise(SongInfo info, double amplitude, NoteDuration duration);
 
+// Samples methods
+
+// adds contents of samples2 to samples1
+void samples_mix_buffer(MixBuffer *buffer, Samples *s1);
+void samples_mix(Samples *s1, Samples *s2);
+void samples_pad_left(Samples *samples, size_t target_amount);
+void samples_pad_right(Samples *samples, size_t target_amount);
+void samples_concat(Samples *dest, const Samples *src);
+Samples mix_buffer_normalize(const MixBuffer *buffer);
+
 // Track methods
 
-void track_add_note(Track *track, const char *str, WaveType type);
-void track_add_chord(Track *track, const char *str, WaveType type);
-void track_pad_left(Track *track, uint32_t beats);
-void track_pad_right(Track *track, uint32_t beats);
+void track_add_note_raw(const char *file, int line, SongInfo info, Track *track, const char *str, double volume);
+#define track_add_note(info, track, str, volume)                  \
+  track_add_note_raw(__FILE__, __LINE__, info, track, str, volume)
+
+void track_add_chord_raw(const char *file, int line, SongInfo info, Track *track, const char *str, double volum);
+#define track_add_chord(info, track, str, volume)                   \
+  track_add_chord_raw(__FILE__, __LINE__, info, track, str, volume)
+
+Samples track_to_samples(Track *track);
+
 
 // Song methods
 
-void song_add(Song *song, Track track);
+void mix_buffer_init(MixBuffer *buffer, size_t size);
+size_t song_get_max_track_length(Song *song);
+void song_add_track(Song *song, Track track);
+uint32_t song_get_size(Song *song);
 
 // File methods
 
 WavHeader create_wav_header(Song *song);
 FILE* create_wav_file(const char *path);
 void write_wav_header(FILE *file, WavHeader *header);
-void write_wav_song(FILE *file, Song *song);
+void write_wav_song(const char *path, Song *song);
 
-#ifdef DIVAN_IMPLEMENTATION
+#ifdef MITTEN_IMPLEMENTATION
 
 // Note methods
 
@@ -135,113 +153,47 @@ Note parse_note_raw(const char* file, int line, const char *note_str, double vol
   }
 
   NoteName name;
+  NoteName old_name;
   uint8_t octave = 0;
   NoteDuration duration;
   // The offset helps determining if it's a main note or an altered note. If it's altered, then the whole string parsing should be
   int offset = 0;
 
-  // Maybe a huge switch-case is not the best solution... Considering the whole note name is just an enum.
   switch (note_str[0]) {
-  case 'C':
-    if (note_str[1] == 'b') {
-      name = NOTE_B;
-      offset += 1;
-      // There is only a half step between B and C, so Cb is actually B, but in a different octave.
-      octave = -1;
-    } else if (note_str[1] == '#') {
-      name = NOTE_CS;
-      offset += 1;
-    } else {
-      name = NOTE_C;
-    }
-    break;
-
-  case 'D':
-    if (note_str[1] == 'b') {
-      name = NOTE_CS;
-      offset += 1;
-    } else if (note_str[1] == '#') {
-      name = NOTE_DS;
-      offset += 1;
-    } else {
-      name = NOTE_D;
-    }
-    break;
-
-  case 'E':
-    if (note_str[1] == 'b') {
-      name = NOTE_DS;
-      offset += 1;
-    } else if (note_str[1] == '#') {
-      name = NOTE_F;
-      offset += 1;
-    } else {
-      name = NOTE_E;
-    }
-    break;
-
-  case 'F':
-    if (note_str[1] == 'b') {
-      name = NOTE_E;
-      offset += 1;
-    } else if (note_str[1] == '#') {
-      name = NOTE_FS;
-      offset += 1;
-    } else {
-      name = NOTE_F;
-    }
-    break;
-
-  case 'G':
-    if (note_str[1] == 'b') {
-      name = NOTE_FS;
-      offset += 1;
-    } else if (note_str[1] == '#') {
-      name = NOTE_GS;
-      offset += 1;
-    } else {
-      name = NOTE_G;
-    }
-    break;
-
-  case 'A':
-    if (note_str[1] == 'b') {
-      name = NOTE_GS;
-      offset += 1;
-    } else if (note_str[1] == '#') {
-      name = NOTE_AS;
-      offset += 1;
-    } else {
-      name = NOTE_A;
-    }
-    break;
-
-  case 'B':
-    if (note_str[1] == 'b') {
-      name = NOTE_AS;
-      offset += 1;
-    } else if (note_str[1] == '#') {
-      name = NOTE_C;
-      offset += 1;
-      // There is only a half step between B and C, so B# is actually C, but in a different octave.
-      octave = 1;
-    } else {
-      name = NOTE_B;
-    }
-    break;
-
-  case 'P':
-    name = NOTE_P;
-    offset += 1;
-    break;
-
+  case 'C': name = NOTE_C; old_name = NOTE_C; break;
+  case 'D': name = NOTE_D; old_name = NOTE_D; break;
+  case 'E': name = NOTE_E; old_name = NOTE_E; break;
+  case 'F': name = NOTE_F; old_name = NOTE_F; break;
+  case 'G': name = NOTE_G; old_name = NOTE_G; break;
+  case 'A': name = NOTE_A; old_name = NOTE_A; break;
+  case 'B': name = NOTE_B; old_name = NOTE_B; break;
+  case 'P': name = NOTE_P; old_name = NOTE_P; break;
   default:
     error_msg = "Invalid note";
     goto note_parse_error;
+    break;
+  }
+
+  switch (note_str[1]) {
+  case 'b':
+    name = (name + 11) % 12;
+    if (abs( (int)old_name - (int) name) > 1)
+      octave += -1;
+    offset += 1;
+    break;
+  case '#':
+    name = (name + 1) % 12;
+    if ((int)old_name - (int) name < -1)
+      octave += 1;
+    offset += 1;
+    break;
+  default:
+    break;
   }
 
   // We add-assign because of the initial octave offset. If there is no offset then it is equivalent with octave = ...
-  if (!isdigit(note_str[offset + 1])) {
+  // We also check if the note is P, then we skip octave parsing completely.
+  if (!isdigit(note_str[offset + 1]) && name != NOTE_P) {
     error_msg = "Invalid octave";
     goto note_parse_error;
   }
@@ -251,7 +203,7 @@ Note parse_note_raw(const char* file, int line, const char *note_str, double vol
     octave += atoi(&note_str[offset + 1]); // if the offset is 0, then the octave number will be second, if it's 1, then octave will be 2
   }
 
-  // Check if there is a space
+  // Check if there isn't a space in the expected position -> duration is set to default 1/4.
   if (note_str[offset+2] != ' ') {
     duration = 4;
   } else {
@@ -279,13 +231,11 @@ Note parse_note_raw(const char* file, int line, const char *note_str, double vol
 
   note = get_note(name, octave, duration, volume);
 
-  nob_log(NOB_INFO, "NOTE: %s", note_str);
-  nob_log(NOB_INFO, "NOTE: name = %d, freq = %f, octave = %d, dur = %d, amplitude = %f", note.name, note.frequency, note.octave, note.duration, note.amplitude);
-
   return note;
 
 note_parse_error:
   nob_log(NOB_ERROR, "There is something wrong with the note string in: %s:%d at: %s", file, line, error_msg);
+  note.frequency = -1;
   return note;
 }
 
@@ -314,8 +264,8 @@ Chord parse_chord_raw(const char* file, int line, const char *chord_str, double 
   char *saveptr;
 
   // Since we are passing a string literal, it can't be modified. We need to dup the string and then free it.
-  char *string_cpy = strdup(chord_str);
-  char *tok = strtok_r(string_cpy, "|", &saveptr);
+  char *chord_strcpy = strdup(chord_str);
+  char *tok = strtok_r(chord_strcpy, "|", &saveptr);
 
   while (tok != NULL) {
     Note note = parse_note(tok, volume);
@@ -328,7 +278,7 @@ Chord parse_chord_raw(const char* file, int line, const char *chord_str, double 
     tok = strtok_r(NULL, "|", &saveptr);
   }
 
-  free(string_cpy);
+  free(chord_strcpy);
   return chord;
 
 chord_parse_error:
@@ -422,9 +372,195 @@ Samples generate_noise(SongInfo info, double amplitude, NoteDuration duration) {
   return samples;
 }
 
+// Sample methods
+
+void samples_mix_buffer(MixBuffer *buffer, Samples *s1) {
+  for (size_t i = 0; i < s1->count; ++i) {
+        buffer->items[i] += (int32_t)s1->items[i] - 128;
+  }
+}
+
+void samples_mix(Samples *s1, Samples *s2) {
+  if (s1->count < s2->count) {
+    nob_log(NOB_INFO, "s1 is smaller than s2. Padding s1 to right...");
+    samples_pad_right(s1, s2->count);
+  }
+
+  for (size_t i = 0; i < s2->count; ++i) {
+        int mixed = (int)s1->items[i] +
+                    (int)s2->items[i] - 128;
+
+        if (mixed > 255) mixed = 255;
+        if (mixed < 0) mixed = 0;
+
+        s1->items[i] = (uint8_t)mixed;
+    }
+}
+
+
+void samples_pad_left(Samples *samples, size_t target_amount) {
+  size_t old_count = samples->count;
+  samples_pad_right(samples, target_amount);
+
+  size_t difference = target_amount - old_count;
+
+  for (int i = old_count; i >= 0; --i) {
+    samples->items[i + difference] = samples->items[i];
+    samples->items[i] = 128;
+  }
+}
+
+void samples_pad_right(Samples *samples, size_t target_amount) {
+  if (samples->count >= target_amount) {
+    nob_log(NOB_WARNING, "Target amount below or equals samples count");
+    return;
+  }
+  for (size_t i = samples->count; i < target_amount; ++i) {
+    da_append(samples, (uint8_t) 128);
+  }
+}
+
+void samples_concat(Samples *dest, const Samples *src) {
+    for (size_t i = 0; i < src->count; ++i) {
+        da_append(dest, src->items[i]);
+    }
+}
+
+Samples mix_buffer_normalize(const MixBuffer *buffer) {
+  Samples result = {0};
+  int32_t max_amplitude = 0;
+
+  for (size_t i = 0; i < buffer->count; ++i) {
+    int32_t amplitude = abs(buffer->items[i]);
+
+    if (amplitude > max_amplitude) {
+      max_amplitude = amplitude;
+    }
+  }
+
+  for (size_t i = 0; i < buffer->count; ++i) {
+    int32_t sample = 128;
+
+    if (max_amplitude != 0) {
+      sample += (int32_t)(
+        (double)buffer->items[i] * 127.0 / max_amplitude
+        );
+    }
+
+    nob_da_append(&result, (uint8_t)sample);
+  }
+
+  return result;
+}
+
 // Track methods
 
-void track_add(Track *track, const char *str, NoteDuration, WaveType type);
+void track_add_note_raw(const char *file, int line, SongInfo info, Track *track, const char *str, double volume) {
+  char *error_msg;
+  Note note = parse_note(str, volume);
+  if (note.frequency == -1) {
+    error_msg = "Error while parsing note for track";
+    goto track_add_note_error;
+  }
+
+  Samples samples;
+  if (note.name == NOTE_P) {
+    samples = generate_pause(info, note);
+    da_append(track, samples);
+    return;
+  }
+  switch (track->wave_type) {
+  case WAVE_SINE:
+    samples = generate_sine(info, note);
+    break;
+  case WAVE_SQUARE:
+    samples = generate_square(info, note);
+    break;
+  case WAVE_TRIANGLE:
+    samples = generate_triangle(info, note);
+    break;
+  case WAVE_SAWTOOTH:
+    samples = generate_sawtooth(info, note);
+    break;
+  case WAVE_NOISE:
+    samples = generate_noise(info, note.amplitude, note.duration);
+    break;
+  }
+
+  da_append(track, samples);
+
+  return;
+
+track_add_note_error:
+  nob_log(NOB_ERROR, "There is something wrong with adding a note to a track in: %s:%d at: %s", file, line, error_msg);
+  return;
+}
+
+void track_add_chord_raw(const char *file, int line, SongInfo info, Track *track, const char *str, double volume) {
+  char *error_msg;
+  Chord chord = parse_chord(str, volume);
+  if (chord.count == 0) {
+    error_msg = "Error while parsing chord for track";
+    goto track_add_note_error;
+  }
+
+  size_t max_duration = 0;
+  for (size_t n = 0; n < chord.count; ++n) {
+    if (chord.items[n].duration > max_duration) {
+      max_duration = chord.items[n].duration;
+    }
+  }
+
+  double secs = (60.0/info.bpm) * ( (double) info.sig.D / max_duration);
+  size_t total_samples = (size_t) secs * info.sample_rate;
+
+  MixBuffer buffer = {0};
+  mix_buffer_init(&buffer, total_samples);
+
+  for (size_t n = 0; n < chord.count; ++n) {
+    Note note = chord.items[n];
+    Samples note_samples;
+    switch (track->wave_type) {
+    case WAVE_SINE:
+      note_samples = generate_sine(info, note);
+      break;
+    case WAVE_SQUARE:
+      note_samples = generate_square(info, note);
+      break;
+    case WAVE_TRIANGLE:
+      note_samples = generate_triangle(info, note);
+      break;
+    case WAVE_SAWTOOTH:
+      note_samples = generate_sawtooth(info, note);
+      break;
+    case WAVE_NOISE:
+      note_samples = generate_noise(info, note.amplitude, note.duration);
+      break;
+    }
+    samples_mix_buffer(&buffer, &note_samples);
+  }
+
+  Samples samples = mix_buffer_normalize(&buffer);
+  da_free(buffer);
+
+  da_append(track, samples);
+
+  return;
+
+track_add_note_error:
+  nob_log(NOB_ERROR, "There is something wrong with adding a chord to a track in: %s:%d at: %s", file, line, error_msg);
+  return;
+}
+
+Samples track_to_samples(Track *track) {
+  Samples result = {0};
+
+  for (size_t i = 0; i < track->count; ++i) {
+    samples_concat(&result, &track->items[i]);
+  }
+
+  return result;
+}
 
 // Test purposes
 
@@ -461,13 +597,62 @@ void write_chord(FILE *f, size_t count, float notes[], float volume, float secs)
   }
 }
 
+// Song methods
+
+void mix_buffer_init(MixBuffer *buffer, size_t size) {
+    nob_da_reserve(buffer, size);
+
+    for (size_t i = 0; i < size; ++i) {
+        buffer->items[i] = 0;
+    }
+
+    buffer->count = size;
+}
+
+size_t song_get_max_track_length(Song *song) {
+    size_t max_length = 0;
+
+    for (size_t i = 0; i < song->count; ++i) {
+        Samples track_samples = track_to_samples(&song->items[i]);
+
+        if (track_samples.count > max_length) {
+            max_length = track_samples.count;
+        }
+
+        da_free(track_samples);
+    }
+
+    return max_length;
+}
+
+void song_add_track(Song *song, Track track) {
+  da_append(song, track);
+}
+
+uint32_t song_get_size(Song *song) {
+  uint64_t size_inter = 0;
+  for (size_t track = 0; track < song->count; ++track) {
+    Track *t = &song->items[track];
+    for(size_t samples = 0; samples < t->count; ++samples) {
+      Samples *s = &t->items[samples];
+      size_inter += s->count;
+    }
+  }
+
+  if (size_inter >= pow(2, 32) - 1) {
+    nob_log(NOB_ERROR, "File size is too big. WAV supports only 32 bits integer file size.");
+  }
+
+  return (uint32_t) size_inter;
+}
+
 // File methods
 
 WavHeader create_wav_header(Song *song) {
   WavHeader header = {0};
 
   memcpy(header.Riff, "RIFF", 4);
-  header.ChunkSize = (uint32_t) song->count + 36;
+  header.ChunkSize = (uint32_t) 36;
   memcpy(header.FormatId, "WAVE", 4);
   memcpy(header.ChunkId, "fmt ", 4);
   header.Subchunk1Size = (uint32_t) 16;
@@ -481,6 +666,16 @@ WavHeader create_wav_header(Song *song) {
   header.Subchunk2Size = song->count;
 
   return header;
+}
+
+FILE* create_wav_file(const char *path) {
+  FILE *file = fopen(path, "wb");
+  if (!file) {
+    nob_log(NOB_ERROR, "Failed to create a file...");
+    return NULL;
+  }
+
+  return file;
 }
 
 void write_wav_header(FILE *file, WavHeader *header) {
@@ -499,4 +694,32 @@ void write_wav_header(FILE *file, WavHeader *header) {
   fwrite(&header->Subchunk2Size, 4, 1, file);
 }
 
-#endif // DIVAN_IMPLEMENTATION
+void write_wav_song(const char *path, Song *song) {
+  WavHeader header = create_wav_header(song);
+  FILE* file = create_wav_file(path);
+  if (file == NULL) {
+    return;
+  }
+
+  Samples final_samples = {0};
+  for (size_t track = 0; track < song->count; ++track) {
+    Track *t = &song->items[track];
+    for(size_t samples = 0; samples < t->count; ++samples) {
+      Samples *s = &t->items[samples];
+      samples_concat(&final_samples, s);
+    }
+  }
+  header.ChunkSize += final_samples.count;
+  header.Subchunk2Size = final_samples.count;
+
+  write_wav_header(file, &header);
+  size_t written_count = fwrite(final_samples.items, sizeof(uint8_t), final_samples.count, file);
+
+  if (written_count != final_samples.count) {
+    nob_log(NOB_ERROR, "Something happened while writing to the file...");
+  }
+
+  fclose(file);
+}
+
+#endif // MITTEN_IMPLEMENTATION
