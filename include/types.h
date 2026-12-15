@@ -47,6 +47,12 @@ typedef struct {
 } Samples;
 
 typedef struct {
+  int32_t *items;
+  size_t count;
+  size_t capacity;
+} MixBuffer;
+
+typedef struct {
   NoteName name;
   float frequency;
   uint8_t octave;
@@ -65,6 +71,8 @@ typedef struct {
   Samples *items;
   size_t count;
   size_t capacity;
+
+  WaveType wave_type;
 } Track;
 
 typedef struct {
