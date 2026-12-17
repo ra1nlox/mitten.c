@@ -8,6 +8,7 @@
 
 // PARTS OF MITTEN
 #include "include/types.h"
+#include "include/parser.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -17,7 +18,7 @@
 
 // Note methods
 
-Note get_note(NoteName name, uint8_t octave, NoteDuration duration, double volume);
+Note get_note(NoteName name, uint8_t octave, NoteDuration duration, double volume, uint8_t mask);
 
 // Idk how else to pass filename and line number. This crutch works good enough.
 Note parse_note_raw(const char* file, int line, const char *note_str, double volume);
@@ -78,8 +79,8 @@ void write_wav_song(const char *path, Song *song);
 
 // Note methods
 
-Note get_note(NoteName name, uint8_t octave, NoteDuration duration, double volume) {
-  Note note = {.name = name, .octave = octave, .duration = duration, .amplitude = 127.0 * volume / 100.0};
+Note get_note(NoteName name, uint8_t octave, NoteDuration duration, double volume, uint8_t mask) {
+  Note note = {.name = name, .octave = octave, .duration = duration, .amplitude = 127.0 * volume / 100.0, .time_mod_mask = mask};
   int midi_note;
   switch (name) {
   case NOTE_C:
@@ -120,7 +121,7 @@ Note get_note(NoteName name, uint8_t octave, NoteDuration duration, double volum
     break;
   case NOTE_P:
     note.frequency = 0;
-    note.amplitude = 0;
+    note.amplitude = 128;
     return note;
   }
 
@@ -131,7 +132,7 @@ Note get_note(NoteName name, uint8_t octave, NoteDuration duration, double volum
 Note parse_note_raw(const char* file, int line, const char *note_str, double volume) {
   /*
     Little introduction to note notation (and this parser is basically it's interpretter)
-    A note string representations is something like 'C4 1/4'
+    A note string representations is something like 'C4 4'
     The first part *before* the space delimiter is the note's name and octave e.g C4 C#3 G5 Ab2
     Note: Do not confuse it with chord notation.
     The second part *after* the space delimiter is the duration. E.g. 1 2 4 8 16
@@ -139,9 +140,17 @@ Note parse_note_raw(const char* file, int line, const char *note_str, double vol
     TBA: add support for longer notes.
 
     NOTE: P is a pause. you can't specify an octave, but why would you?
+
+    SYNTAX:
+    Note: [C, D, E, F, G, A, B]
+    Note modifiers: [#, b]
+    Octave: [0-9]
+    Time: [1, 2, 4, 8, 16]
+    Time modifier: ['.', 's']
   */
 
   Note note = {0};
+  StringArray note_parts = {0};
   // TODO: think of something better than returning an empty structure.
   char *error_msg;
   if (strlen(note_str) == 0) {
@@ -149,86 +158,168 @@ Note parse_note_raw(const char* file, int line, const char *note_str, double vol
     goto note_parse_error;
   }
 
+  // Tokenize this bih
+  char *note_ir = strdup(note_str);
+  char *saveptr;
+  char *token = strtok_r(note_ir, " ", &saveptr);
+
+  while (token != NULL) {
+    da_append(&note_parts, strdup(token));
+    token = strtok_r(NULL, " ", &saveptr);
+  }
+
+  free(note_ir);
+
+  if (note_parts.count != 2) {
+    error_msg = "Note string doesn't containt note duration (probably)";
+    goto note_parse_error;
+  }
+
+  // logically - first part is the note name, modifier, and octave -|- note_def
+  // second part is solely duration (+modifier, but that will be added later) -|- note_time
+
   NoteName name;
   NoteName old_name;
   uint8_t octave = 0;
   NoteDuration duration;
+  uint8_t mask = 0;
   // The offset helps determining if it's a main note or an altered note. If it's altered, then the whole string parsing should be
-  int offset = 0;
 
-
-
-  switch (note_str[0]) {
-  case 'C': name = NOTE_C; old_name = NOTE_C; break;
-  case 'D': name = NOTE_D; old_name = NOTE_D; break;
-  case 'E': name = NOTE_E; old_name = NOTE_E; break;
-  case 'F': name = NOTE_F; old_name = NOTE_F; break;
-  case 'G': name = NOTE_G; old_name = NOTE_G; break;
-  case 'A': name = NOTE_A; old_name = NOTE_A; break;
-  case 'B': name = NOTE_B; old_name = NOTE_B; break;
-  case 'P': name = NOTE_P; old_name = NOTE_P; break;
-  default:
-    error_msg = "Invalid note";
-    goto note_parse_error;
-    break;
+  char *temp_str = calloc(1, 8);
+  for (size_t i = 0; i < note_parts.count; ++i) {
+    strcat(temp_str, note_parts.items[i]);
   }
 
-  switch (note_str[1]) {
-  case 'b':
-    name = (name + 11) % 12;
-    if (abs( (int)old_name - (int) name) > 1)
-      octave += -1;
-    offset += 1;
-    break;
-  case '#':
-    name = (name + 1) % 12;
-    if ((int)old_name - (int) name < -1)
-      octave += 1;
-    offset += 1;
-    break;
-  default:
-    break;
-  }
+  Parser parser = {.state = NOTE, .str = sv_from_cstr(temp_str)};
+  while (parser.state != NONE) {
+    switch (parser.state) {
+    case NOTE:
+      switch (parser.str.data[0]) {
+      case 'C':
+        name = NOTE_C;
+        old_name = NOTE_C;
+        break;
+      case 'D':
+        name = NOTE_D;
+        old_name = NOTE_D;
+        break;
+      case 'E':
+        name = NOTE_E;
+        old_name = NOTE_E;
+        break;
+      case 'F':
+        name = NOTE_F;
+        old_name = NOTE_F;
+        break;
+      case 'G':
+        name = NOTE_G;
+        old_name = NOTE_G;
+        break;
+      case 'A':
+        name = NOTE_A;
+        old_name = NOTE_A;
+        break;
+      case 'B':
+        name = NOTE_B;
+        old_name = NOTE_B;
+        break;
+      case 'P':
+        name = NOTE_P;
+        old_name = NOTE_P;
+        break;
+      default:
+        error_msg = "Invalid note";
+        goto note_parse_error;
+        break;
+      }
+      sv_chop_left(&parser.str, 1);
+      parser.state = NOTE_MODIFIER;
+      break;
 
-  // We add-assign because of the initial octave offset. If there is no offset then it is equivalent with octave = ...
-  // We also check if the note is P, then we skip octave parsing completely.
-  if (!isdigit(note_str[offset + 1]) && name != NOTE_P) {
-    error_msg = "Invalid octave";
-    goto note_parse_error;
-  }
-  if (name == NOTE_P) {
-    octave = 0;
-  } else {
-    octave += atoi(&note_str[offset + 1]); // if the offset is 0, then the octave number will be second, if it's 1, then octave will be 2
-  }
+    case NOTE_MODIFIER:
+      switch (parser.str.data[0]) {
+      case 'b':
+        name = (name + 11) % 12;
+        if (abs((int)old_name - (int)name) > 1)
+          octave += -1;
+        sv_chop_left(&parser.str, 1);
+        break;
+      case '#':
+        name = (name + 1) % 12;
+        if ((int)old_name - (int)name < -1)
+          octave += 1;
+        sv_chop_left(&parser.str, 1);
+        break;
+      default:
+        break;
+      }
+      parser.state = OCTAVE;
+      break;
 
-  // Check if there isn't a space in the expected position -> duration is set to default 1/4.
-  if (note_str[offset+2] != ' ') {
-    duration = 4;
-  } else {
-    if (!isdigit(note_str[offset + 3])) {
-      error_msg = "Invalid note duration";
-      goto note_parse_error;
-    } else {
-      duration = atoi(&note_str[offset + 3]);
-      if (duration != 1 && duration != 2 && duration != 4 && duration != 8 &&
-          duration != 16) {
-        error_msg = "Invalid note duration. Must be 1, 2, 4, 8 or 16";
+    case OCTAVE:
+      if (!isdigit(parser.str.data[0]) && name != NOTE_P) {
+        error_msg = "Invalid octave";
         goto note_parse_error;
       }
+      if (name == NOTE_P) {
+        octave = 0;
+      } else {
+        octave += parser.str.data[0] - '0';
+        sv_chop_left(&parser.str, 1);
+      }
+      parser.state = TIME;
+      break;
+
+    case TIME:
+      if (!isdigit(parser.str.data[0])) {
+        error_msg = "Invalid note duration";
+        goto note_parse_error;
+      } else {
+        if (parser.str.data[0] == '1') {
+          if (parser.str.count > 1 && parser.str.data[1] == '6') {
+            duration = 16;
+            sv_chop_left(&parser.str, 2);
+          } else {
+            duration = 1;
+            sv_chop_left(&parser.str, 1);
+          }
+        } else {
+          duration = atoi(&parser.str.data[0]);
+          sv_chop_left(&parser.str, 1);
+        }
+        if (duration != 1 && duration != 2 && duration != 4 && duration != 8 &&
+            duration != 16) {
+          error_msg = "Invalid note duration. Must be 1, 2, 4, 8 or 16";
+          goto note_parse_error;
+        }
+      }
+      parser.state = TIME_MODIFIER;
+      break;
+
+    case TIME_MODIFIER:
+      while (parser.str.count != 0) {
+        char tok = parser.str.data[0];
+        switch (tok) {
+        case '.':
+          mask = mask | (1 << TM_DOTTED);
+          sv_chop_left(&parser.str, 1);
+          break;
+        case 's':
+          mask = mask | (1 << TM_STACCATO);
+          sv_chop_left(&parser.str, 1);
+          break;
+        default:
+          sv_chop_left(&parser.str, 1);
+          break;
+        }
+      }
+      parser.state = NONE;
+      break;
     }
   }
 
-  if (name == NOTE_P) {
-    duration = atoi(&note_str[2]);
-    if (duration != 1 && duration != 2 && duration != 4 && duration != 8 &&
-        duration != 16) {
-      error_msg = "Invalid note duration. Must be 1, 2, 4, 8 or 16";
-      goto note_parse_error;
-    }
-  }
-
-  note = get_note(name, octave, duration, volume);
+  note = get_note(name, octave, duration, volume, mask);
+  /* printf("Note:\n\tname = %d\n\toctave = %d\n\tduration = %d\n\tvolume = %f\n\tmask = %b\n", note.name, note.octave, note.duration, note.amplitude, note.time_mod_mask); */
 
   return note;
 
