@@ -7,12 +7,11 @@ default: build
 
 .PHONY: build clean install
 
-build: divan.h
+build: mitten.h
 	mkdir -p $(BUILD_FOLDER)/
 	$(CC) $(CFLAGS) -DMITTEN_IMPLEMENTATION -x c -c -o $(BUILD_FOLDER)/mitten.o mitten.h
 	$(CC) $(CFLAGS) -DMITTEN_IMPLEMENTATION -x c -fpic -shared -o $(BUILD_FOLDER)/libmitten.so mitten.h
-	cd $(BUILD_FOLDER)
-	ar rcs libmitten.a mitten.o
+	cd $(BUILD_FOLDER) && ar rcs libmitten.a mitten.o
 
 install: build
 	mkdir -p $(INSTALL_PREFIX)
