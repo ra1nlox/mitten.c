@@ -175,8 +175,8 @@ Note parse_note_raw(const char* file, int line, const char *note_str, double vol
     goto note_parse_error;
   }
 
-  // logically - first part is the note name, modifier, and octave -|- note_def
-  // second part is solely duration (+modifier, but that will be added later) -|- note_time
+  // logically - first part is the note name, modifier, and octave
+  // second part is solely duration (+modifier, but that will be added later)
 
   NoteName name;
   NoteName old_name;
@@ -188,7 +188,9 @@ Note parse_note_raw(const char* file, int line, const char *note_str, double vol
   char *temp_str = calloc(1, 8);
   for (size_t i = 0; i < note_parts.count; ++i) {
     strcat(temp_str, note_parts.items[i]);
+    free(note_parts.items[i]);
   }
+  da_free(note_parts);
 
   Parser parser = {.state = NOTE, .str = sv_from_cstr(temp_str)};
   while (parser.state != NONE) {
@@ -320,7 +322,7 @@ Note parse_note_raw(const char* file, int line, const char *note_str, double vol
 
   note = get_note(name, octave, duration, volume, mask);
   /* printf("Note:\n\tname = %d\n\toctave = %d\n\tduration = %d\n\tvolume = %f\n\tmask = %b\n", note.name, note.octave, note.duration, note.amplitude, note.time_mod_mask); */
-
+  free(temp_str);
   return note;
 
 note_parse_error:
