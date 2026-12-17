@@ -1,4 +1,3 @@
-#include <ctype.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <math.h>
@@ -15,7 +14,6 @@
 #endif
 
 // DEFINITIONS
-// Definitions are sorted from low-level to high-level of abstraction. Preferably use the highest level of abstraction. Using low-level methods can be tricky.
 
 // Note methods
 
@@ -49,6 +47,7 @@ void samples_pad_left(Samples *samples, size_t target_amount);
 void samples_pad_right(Samples *samples, size_t target_amount);
 void samples_concat(Samples *dest, const Samples *src);
 Samples mix_buffer_normalize(const MixBuffer *buffer);
+void mix_buffer_init(MixBuffer *buffer, size_t size);
 
 // Track methods
 
@@ -62,10 +61,8 @@ void track_add_chord_raw(const char *file, int line, SongInfo info, Track *track
 
 Samples track_to_samples(Track *track);
 
-
 // Song methods
 
-void mix_buffer_init(MixBuffer *buffer, size_t size);
 size_t song_get_max_track_length(Song *song);
 void song_add_track(Song *song, Track track);
 uint32_t song_get_size(Song *song);
@@ -158,6 +155,8 @@ Note parse_note_raw(const char* file, int line, const char *note_str, double vol
   NoteDuration duration;
   // The offset helps determining if it's a main note or an altered note. If it's altered, then the whole string parsing should be
   int offset = 0;
+
+
 
   switch (note_str[0]) {
   case 'C': name = NOTE_C; old_name = NOTE_C; break;
@@ -453,6 +452,17 @@ Samples mix_buffer_normalize(const MixBuffer *buffer) {
   return result;
 }
 
+void mix_buffer_init(MixBuffer *buffer, size_t size) {
+    nob_da_reserve(buffer, size);
+
+    for (size_t i = 0; i < size; ++i) {
+        buffer->items[i] = 0;
+    }
+
+    buffer->count = size;
+}
+
+
 // Track methods
 
 void track_add_note_raw(const char *file, int line, SongInfo info, Track *track, const char *str, double volume) {
@@ -562,52 +572,7 @@ Samples track_to_samples(Track *track) {
   return result;
 }
 
-// Test purposes
-
-void write_note(FILE* f, float note, float volume, float secs) {
-  size_t total_samples = secs * 44100;
-  double amplitude = 127.0 * volume / 100.0;
-
-  for (size_t i = 0; i < total_samples; i++) {
-    double time = (double)i / 44100;
-    uint8_t sample = (uint8_t)(128.0 + amplitude * sin(2.0 * M_PI * note * time));
-
-    fwrite(&sample, sizeof(uint8_t), 1, f);
-  }
-}
-
-void write_chord(FILE *f, size_t count, float notes[], float volume, float secs) {
-  size_t total_samples = secs * 44100;
-  double amplitude = 127.0 * volume / 100.0;
-
-    for (size_t i = 0; i < total_samples; i++) {
-      double time = (double)i / 44100;
-
-      double sample_sum = 0.0;
-
-      for (size_t n = 0; n < count; ++n) {
-        sample_sum += sin(2.0 * M_PI * notes[n] * time);
-      }
-
-      sample_sum /= count;
-
-      uint8_t sample = (uint8_t)(128.0 + amplitude * sample_sum);
-
-      fwrite(&sample, sizeof(uint8_t), 1, f);
-  }
-}
-
 // Song methods
-
-void mix_buffer_init(MixBuffer *buffer, size_t size) {
-    nob_da_reserve(buffer, size);
-
-    for (size_t i = 0; i < size; ++i) {
-        buffer->items[i] = 0;
-    }
-
-    buffer->count = size;
-}
 
 size_t song_get_max_track_length(Song *song) {
     size_t max_length = 0;
@@ -701,18 +666,23 @@ void write_wav_song(const char *path, Song *song) {
     return;
   }
 
-  Samples final_samples = {0};
+  size_t mixbuffer_size = song_get_max_track_length(song);
+  MixBuffer mbuf = {0};
+  mix_buffer_init(&mbuf, mixbuffer_size);
+
   for (size_t track = 0; track < song->count; ++track) {
     Track *t = &song->items[track];
-    for(size_t samples = 0; samples < t->count; ++samples) {
-      Samples *s = &t->items[samples];
-      samples_concat(&final_samples, s);
-    }
+    Samples s = track_to_samples(t);
+    samples_mix_buffer(&mbuf, &s);
+    da_free(s);
   }
+  Samples final_samples = mix_buffer_normalize(&mbuf);
+
   header.ChunkSize += final_samples.count;
   header.Subchunk2Size = final_samples.count;
 
   write_wav_header(file, &header);
+
   size_t written_count = fwrite(final_samples.items, sizeof(uint8_t), final_samples.count, file);
 
   if (written_count != final_samples.count) {
