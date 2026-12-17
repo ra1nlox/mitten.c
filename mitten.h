@@ -317,6 +317,9 @@ Note parse_note_raw(const char* file, int line, const char *note_str, double vol
       }
       parser.state = NONE;
       break;
+
+    case NONE:
+      break;
     }
   }
 
