@@ -35,6 +35,11 @@ typedef enum {
   N_SIXTEENTH = 16,
 } NoteDuration;
 
+typedef enum {
+  TM_DOTTED = 0,
+  TM_STACCATO = 1
+} TimeModifiers;
+
 typedef struct {
   uint8_t N;
   uint8_t D;
@@ -59,6 +64,7 @@ typedef struct {
 
   NoteDuration duration;
   double amplitude;
+  uint8_t time_mod_mask;
 } Note;
 
 typedef struct {
